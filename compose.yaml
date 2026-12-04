@@ -1,0 +1,19 @@
+name: devops-practice5
+
+services:
+  nexus:
+    image: sonatype/nexus3:3.99.0
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - nexus-data:/nexus-data
+    networks:
+      - lab
+    restart: unless-stopped
+
+volumes:
+  nexus-data:
+
+networks:
+  lab:
+    name: devops5

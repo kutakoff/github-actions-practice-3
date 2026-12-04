@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+.state/
 
 # Python
 __pycache__/
@@ -9,8 +10,10 @@ __pycache__/
 .venv/
 venv/
 
-# macOS
-.DS_Store
+# Build outputs
+build/
+dist/
 
-# Logs
+# macOS and logs
+.DS_Store
 *.log
