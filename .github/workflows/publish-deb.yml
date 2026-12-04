@@ -1,0 +1,78 @@
+name: Build and publish syspulse deb to Nexus
+
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syspulse-apt-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.21.13"
+  APT_DIST: stable
+  APT_COMPONENT: main
+
+jobs:
+  build-publish-verify:
+    runs-on: self-hosted
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Build static Linux amd64 binary
+        run: bash scripts/build.sh
+
+      - name: Package as deb with dpkg-deb
+        id: pack
+        run: |
+          bash scripts/package.sh
+          version=$(bash scripts/version.sh)
+          echo "pkg_ver=$version" >> "$GITHUB_OUTPUT"
+          echo "deb_path=dist/syspulse_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to Nexus hosted APT and check metadata
+        env:
+          NEXUS_HOST: ${{ secrets.NEXUS_HOST }}
+          NEXUS_USER: ${{ secrets.NEXUS_USER }}
+          NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+        run: bash scripts/publish.sh
+
+      - name: Verify apt installation in clean Ubuntu 22.04
+        env:
+          NEXUS_HOST: ${{ secrets.NEXUS_HOST }}
+          NEXUS_USER: ${{ secrets.NEXUS_USER }}
+          NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+          VERIFY_NEXUS_HOST: ${{ vars.NEXUS_VERIFY_HOST || 'nexus' }}
+          VERIFY_NETWORK: ${{ vars.NEXUS_DOCKER_NETWORK || 'devops5' }}
+        run: bash scripts/verify.sh
+
+      - name: Save deb and verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: syspulse-deb-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            dist/*.deb
+            dist/*.sha256
+            dist/package-info.txt
+            dist/publish.json
+            dist/verify.log
+            dist/InRelease
+            dist/Packages
+          if-no-files-found: warn
+          retention-days: 7
