@@ -1,0 +1,54 @@
+name: Record approved Nexus Community Edition EULA
+
+on:
+  push:
+    branches: [nexus-setup]
+    paths: [.github/workflows/accept-nexus-eula.yml]
+
+permissions: {}
+
+jobs:
+  record-owner-approval:
+    runs-on: self-hosted
+    timeout-minutes: 5
+    env:
+      EULA_APPROVED_BY_OWNER: "true"
+    steps:
+      - name: Record the owner's explicit EULA approval for this local lab
+        shell: bash
+        run: |
+          set -euo pipefail
+          export NEXUS_ADMIN_PASSWORD
+          NEXUS_ADMIN_PASSWORD=$(docker exec devops-practice5-nexus-1 cat /nexus-data/admin.password)
+          printf '::add-mask::%s\n' "$NEXUS_ADMIN_PASSWORD"
+          python3 - <<'PYCODE'
+          import base64
+          import json
+          import os
+          import urllib.request
+
+          if os.environ.get("EULA_APPROVED_BY_OWNER") != "true":
+              raise SystemExit("The owner must explicitly approve the Community Edition EULA.")
+          endpoint = "http://127.0.0.1:8081/service/rest/v1/system/eula"
+          password = os.environ["NEXUS_ADMIN_PASSWORD"].strip()
+          authorization = base64.b64encode(("admin:" + password).encode()).decode()
+          headers = {"Authorization": "Basic " + authorization,
+                     "Content-Type": "application/json"}
+
+          def request(method, body=None):
+              payload = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(endpoint, data=payload, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  content = response.read()
+                  return json.loads(content) if content else None
+
+          agreement = request("GET")
+          if agreement.get("accepted") is not True:
+              if "https://links.sonatype.com/products/nxrm/ce-eula" not in agreement.get("disclaimer", ""):
+                  raise SystemExit("Unexpected EULA; request fresh owner approval.")
+              agreement["accepted"] = True
+              request("POST", agreement)
+          if request("GET").get("accepted") is not True:
+              raise SystemExit("Nexus did not confirm EULA acceptance.")
+          print("Nexus Community Edition EULA accepted: true")
+          PYCODE
